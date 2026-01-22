@@ -10,7 +10,7 @@ import (
 
 func main() {
 	//create a connection
-	conn, err := amqp.Dial("http://localhost:15672")
+	conn, err := amqp.Dial("amqp://localhost:5672/")
 	failOnError(err, "Failed to connect to RabbitMQ")
 	defer conn.Close()
 
