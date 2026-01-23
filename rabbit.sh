@@ -11,6 +11,6 @@ docker run -d \
   -p 15672:15672 \
   rabbitmq:3-management
 
-echo "RabbitMQ is running 🚀"
+echo "RabbitMQ is running"
 echo "AMQP  : localhost:5672"
 echo "UI    : http://localhost:15672 (guest / guest)"
