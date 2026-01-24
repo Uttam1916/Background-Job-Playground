@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"log"
 	"net/http"
 	"time"
@@ -10,6 +12,11 @@ import (
 )
 
 func main() {
+	//connect to sql database
+	db, err := sql.Open("postgres", "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable")
+	failOnError(err, "Failed to connect DB")
+	defer db.Close()
+
 	//create a connection
 	conn, err := amqp.Dial("amqp://localhost:5672/")
 	failOnError(err, "Failed to connect to RabbitMQ")
@@ -36,6 +43,20 @@ func main() {
 		}
 		defer ch.Close()
 
+		//insert a row for the job
+		var jobID int
+
+		err = db.QueryRow(
+			"INSERT INTO jobs (payload, status) VALUES ($1, $2) RETURNING id",
+			"job from HTTP",
+			"PENDING",
+		).Scan(&jobID)
+
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+
 		//create queue
 		q, err := ch.QueueDeclare(
 			"hello",
@@ -53,6 +74,8 @@ func main() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
+		body := fmt.Sprintf("%d", jobID)
+
 		err = ch.PublishWithContext(
 			ctx,
 			"",
@@ -61,7 +84,7 @@ func main() {
 			false,
 			amqp.Publishing{
 				ContentType: "text/plain",
-				Body:        []byte("hello world"),
+				Body:        []byte(body),
 			},
 		)
 		if err != nil {
@@ -70,7 +93,7 @@ func main() {
 		}
 
 		w.WriteHeader(http.StatusAccepted)
-		w.Write([]byte("job queued"))
+		w.Write([]byte(fmt.Sprintf("job %d queued\n", jobID)))
 	})
 
 	//start server
