@@ -1,12 +1,20 @@
 package main
 
 import (
+	"database/sql"
 	"log"
+	"time"
+
+	_ "github.com/lib/pq"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 func main() {
+	db, err := sql.Open("postgres", "postgres://postgres:postgres@localhost:5432/jobsdb?sslmode=disable")
+	failOnError(err, "Failed to connect DB")
+	defer db.Close()
+
 	conn, err := amqp.Dial("amqp://guest:guest@localhost:5672/")
 	failOnError(err, "Failed to connect to RabbitMQ")
 	defer conn.Close()
@@ -41,7 +49,26 @@ func main() {
 
 	go func() {
 		for d := range msgs {
-			log.Printf("Received a message: %s", d.Body)
+			jobID := string(d.Body)
+
+			log.Println("Job in queue to be processed with id:", jobID)
+
+			// simulate work
+			time.Sleep(2 * time.Second)
+
+			//update db
+			_, err := db.Exec(
+				"UPDATE jobs SET status=$1, updated_at = now() WHERE id=$2",
+				"DONE",
+				jobID,
+			)
+			if err != nil {
+				log.Println("❌ DB update failed")
+				d.Nack(false, true) // retry later
+				continue
+			}
+
+			log.Printf("done job with ID: %s", jobID)
 			d.Ack(false)
 		}
 	}()

@@ -8,12 +8,14 @@ import (
 	"net/http"
 	"time"
 
+	_ "github.com/lib/pq"
+
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 func main() {
 	//connect to sql database
-	db, err := sql.Open("postgres", "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable")
+	db, err := sql.Open("postgres", "postgres://postgres:postgres@localhost:5432/jobsdb?sslmode=disable")
 	failOnError(err, "Failed to connect DB")
 	defer db.Close()
 
@@ -53,6 +55,7 @@ func main() {
 		).Scan(&jobID)
 
 		if err != nil {
+			log.Println("DB insert failed:", err)
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
@@ -98,6 +101,7 @@ func main() {
 
 	//start server
 	http.ListenAndServe(":8080", nil)
+	log.Println("server running")
 }
 
 func failOnError(err error, msg string) {
