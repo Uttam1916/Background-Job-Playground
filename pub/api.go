@@ -82,6 +82,11 @@ func main() {
 	)
 	failOnError(err, "jobs.queue.dlq failed")
 
+	//bind the queues
+	ch.QueueBind("jobs.queue", "jobs.process", "jobs.exchange", false, nil)
+	ch.QueueBind("jobs.queue.retry", "jobs.retry", "jobs.exchange", false, nil)
+	ch.QueueBind("jobs.queue.dlq", "jobs.dlq", "jobs.exchange", false, nil)
+
 	//postreq handler
 	http.HandleFunc("/jobs", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -111,20 +116,6 @@ func main() {
 			return
 		}
 
-		//create queue
-		q, err := ch.QueueDeclare(
-			"hello",
-			false,
-			false,
-			false,
-			false,
-			nil,
-		)
-		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
@@ -132,8 +123,8 @@ func main() {
 
 		err = ch.PublishWithContext(
 			ctx,
-			"",
-			q.Name,
+			"jobs.exchange",
+			"jobs.queue",
 			false,
 			false,
 			amqp.Publishing{

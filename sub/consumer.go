@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"log"
+	"math/rand"
 	"time"
 
 	_ "github.com/lib/pq"
@@ -23,25 +24,15 @@ func main() {
 	failOnError(err, "Failed to open a channel")
 	defer ch.Close()
 
-	q, err := ch.QueueDeclare(
-		"hello", // name
-		false,   // durable
-		false,   // delete when unused
-		false,   // exclusive
-		false,   // no-wait
-		nil,     // arguments
-	)
-	failOnError(err, "Failed to declare a queue")
-
 	//consume from queue
 	msgs, err := ch.Consume(
-		q.Name, // queue
-		"",     // consumer
-		false,  // auto-ack
-		false,  // exclusive
-		false,  // no-local
-		false,  // no-wait
-		nil,    // args
+		"jobs.queue", // queue
+		"",           // consumer
+		false,        // auto-ack
+		false,        // exclusive
+		false,        // no-local
+		false,        // no-wait
+		nil,          // args
 	)
 	failOnError(err, "Failed to register a consumer")
 
@@ -50,6 +41,13 @@ func main() {
 	go func() {
 		for d := range msgs {
 			jobID := string(d.Body)
+
+			//simulate failure
+			if rand.Intn(3) == 0 { // ~33% failure
+				log.Println("Job failed, retrying")
+				d.Nack(false, false) // send to retry queue
+				continue
+			}
 
 			log.Println("Job in queue to be processed with id:", jobID)
 
@@ -63,8 +61,8 @@ func main() {
 				jobID,
 			)
 			if err != nil {
-				log.Println("❌ DB update failed")
-				d.Nack(false, true) // retry later
+				log.Println("DB update failed")
+				d.Nack(false, false) // retry later
 				continue
 			}
 
