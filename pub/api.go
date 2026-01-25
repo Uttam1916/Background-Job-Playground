@@ -31,6 +31,57 @@ func main() {
 
 	failOnError(err, "Failed to declare a queue")
 
+	//create an exchange
+	err = ch.ExchangeDeclare(
+		"jobs.exchange",
+		"direct",
+		true,
+		false,
+		false,
+		false,
+		nil,
+	)
+	failOnError(err, "exchange declare failed")
+
+	//define all queues
+	//main jobs queue -> contains all messages and sends unacknowleged messages back to exchange
+	_, err = ch.QueueDeclare(
+		"jobs.queue",
+		true,
+		false,
+		false,
+		false,
+		amqp.Table{
+			"x-dead-letter-exchange":    "jobs.exchange",
+			"x-dead-letter-routing-key": "jobs.retry",
+		},
+	)
+	failOnError(err, "jobs.queue failed")
+	//retry queue -> handles messages that were'nt acknowleged
+	_, err = ch.QueueDeclare(
+		"jobs.queue.retry",
+		true,
+		false,
+		false,
+		false,
+		amqp.Table{
+			"x-messaage-ttl":            int32(5000),
+			"x-dead-letter-exchange":    "jobs.exchange",
+			"x-dead-letter-routing-key": "jobs.retry",
+		},
+	)
+	failOnError(err, "jobs.queue.retry failed")
+	//dead letter queue -> graveyard for messages
+	_, err = ch.QueueDeclare(
+		"jobs.queue.dlq",
+		true,
+		false,
+		false,
+		false,
+		nil,
+	)
+	failOnError(err, "jobs.queue.dlq failed")
+
 	//postreq handler
 	http.HandleFunc("/jobs", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
