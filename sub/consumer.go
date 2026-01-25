@@ -13,6 +13,7 @@ import (
 )
 
 func main() {
+
 	db, err := sql.Open("postgres", "postgres://postgres:postgres@localhost:5432/jobsdb?sslmode=disable")
 	failOnError(err, "Failed to connect DB")
 	defer db.Close()
@@ -43,7 +44,7 @@ func main() {
 		for d := range msgs {
 			id, err := strconv.Atoi(string(d.Body))
 			if err != nil {
-				log.Println("Invalid job ID")
+				log.Println("Invalid job ID:", string(d.Body))
 				d.Ack(false)
 				continue
 			}
@@ -72,7 +73,7 @@ func main() {
 				continue
 			}
 
-			log.Printf("done job with ID: %s", id)
+			log.Printf("done job with ID: %d", id)
 			d.Ack(false)
 		}
 	}()
