@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"log"
 	"math/rand"
+	"strconv"
 	"time"
 
 	_ "github.com/lib/pq"
@@ -40,25 +41,30 @@ func main() {
 
 	go func() {
 		for d := range msgs {
-			jobID := string(d.Body)
+			id, err := strconv.Atoi(string(d.Body))
+			if err != nil {
+				log.Println("Invalid job ID")
+				d.Ack(false)
+				continue
+			}
 
 			//simulate failure
 			if rand.Intn(3) == 0 { // ~33% failure
-				log.Println("Job failed, retrying")
+				log.Printf("Job failed %d retrying", id)
 				d.Nack(false, false) // send to retry queue
 				continue
 			}
 
-			log.Println("Job in queue to be processed with id:", jobID)
+			log.Println("Job in queue to be processed with id:", id)
 
 			// simulate work
 			time.Sleep(2 * time.Second)
 
 			//update db
-			_, err := db.Exec(
+			_, err = db.Exec(
 				"UPDATE jobs SET status=$1, updated_at = now() WHERE id=$2",
 				"DONE",
-				jobID,
+				id,
 			)
 			if err != nil {
 				log.Println("DB update failed")
@@ -66,7 +72,7 @@ func main() {
 				continue
 			}
 
-			log.Printf("done job with ID: %s", jobID)
+			log.Printf("done job with ID: %s", id)
 			d.Ack(false)
 		}
 	}()

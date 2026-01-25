@@ -65,9 +65,9 @@ func main() {
 		false,
 		false,
 		amqp.Table{
-			"x-messaage-ttl":            int32(5000),
+			"x-message-ttl":             int32(5000),
 			"x-dead-letter-exchange":    "jobs.exchange",
-			"x-dead-letter-routing-key": "jobs.retry",
+			"x-dead-letter-routing-key": "jobs.process",
 		},
 	)
 	failOnError(err, "jobs.queue.retry failed")
@@ -124,7 +124,7 @@ func main() {
 		err = ch.PublishWithContext(
 			ctx,
 			"jobs.exchange",
-			"jobs.queue",
+			"jobs.process",
 			false,
 			false,
 			amqp.Publishing{
