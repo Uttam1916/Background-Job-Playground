@@ -29,8 +29,6 @@ This repository demonstrates how to:
 └── README.md
 ```
 
----
-
 ## High-Level Flow
 
 ```
@@ -48,7 +46,6 @@ Worker
   └─ max retries → DLQ → FAILED_PERMANENT
 ```
 
----
 
 ## Components
 
@@ -73,7 +70,6 @@ Worker
 * Stores job lifecycle and retry attempts
 * Acts as the source of truth for job state
 
----
 
 ## RabbitMQ Design
 
@@ -95,8 +91,6 @@ Worker
 * `jobs.retry`
 * `jobs.dlq`
 
----
-
 ## Job Lifecycle
 
 ```
@@ -115,7 +109,6 @@ Retry attempts are tracked in PostgreSQL.
 * Docker Compose
 * PostgreSQL client (`psql`)
 
----
 
 ## Setup & Running
 
@@ -137,7 +130,6 @@ RabbitMQ credentials:
 guest / guest
 ```
 
----
 
 ### 2. Run the API
 
@@ -151,7 +143,6 @@ API listens on:
 http://localhost:8080
 ```
 
----
 
 ### 3. Run the Worker
 
@@ -159,7 +150,6 @@ http://localhost:8080
 go run sub/consumer.go
 ```
 
----
 
 ### 4. Submit a Job
 
@@ -205,4 +195,3 @@ You can observe message movement between:
 * Permanent failure is decided by application logic
 * DLQ exists for visibility, not automatic recovery
 
----
