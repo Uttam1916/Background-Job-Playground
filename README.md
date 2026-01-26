@@ -1,96 +1,29 @@
 # Background Job Playground
 
-A minimal but production-style **asynchronous background job system** built using **Go**, **RabbitMQ**, and **PostgreSQL**.
+A minimal background job processing system built with **Go**, **RabbitMQ (AMQP)**, and **PostgreSQL**.
 
-This project demonstrates how to decouple HTTP request handling from long-running work using message queues, retries, and persistent job state.
+This repository demonstrates how to:
 
----
-
-## Architecture Overview
-
-The system consists of four main parts:
-
-1. **HTTP API**
-
-   * Accepts job requests via HTTP
-   * Stores job metadata in PostgreSQL
-   * Publishes job IDs to RabbitMQ
-
-2. **RabbitMQ**
-
-   * Routes jobs using a direct exchange
-   * Handles retries via a TTL retry queue
-   * Supports dead-letter routing
-
-3. **Worker (Consumer)**
-
-   * Consumes jobs from RabbitMQ
-   * Simulates transient failures
-   * Updates job status in PostgreSQL
-   * Uses manual ACK/NACK for reliability
-
-4. **PostgreSQL**
-
-   * Stores job lifecycle state
-   * Acts as the source of truth
+* Offload work from HTTP requests
+* Process jobs asynchronously
+* Retry failed jobs with delay
+* Permanently fail jobs using a Dead Letter Queue
+* Track job state durably in a database
 
 ---
 
-## Job Lifecycle
-
-1. Client sends `POST /jobs`
-2. API inserts a job with status `PENDING`
-3. API publishes job ID to RabbitMQ
-4. Worker consumes the job
-5. If processing fails:
-
-   * Message is NACKed
-   * Routed to retry queue
-   * Waits for TTL
-   * Re-queued for processing
-6. If processing succeeds:
-
-   * Database updated to `DONE`
-   * Message ACKed and removed permanently
-
----
-
-## RabbitMQ Topology
-
-### Exchange
-
-* `jobs.exchange` (direct, durable)
-
-### Queues
-
-* `jobs.queue`
-  Main processing queue
-
-* `jobs.queue.retry`
-  Retry queue with TTL (delay before retry)
-
-* `jobs.queue.dlq`
-  Dead letter queue for permanent failures (not auto-used)
-
-### Routing Keys
-
-* `jobs.process` → main queue
-* `jobs.retry` → retry queue
-* `jobs.dlq` → dead letter queue
-
----
-
-## Project Structure
+## Repository Structure
 
 ```
-Background-Job-Playground/
-├── pub/
-│   └── api.go           # HTTP API + publisher
-├── sub/
-│   └── consumer.go      # Worker / consumer
+.
 ├── database/
-│   └── schema.sql       # PostgreSQL schema
-├── start.sh             # Starts RabbitMQ + Postgres
+│   └── schema.sql        # PostgreSQL schema
+├── pub/
+│   └── api.go            # HTTP API (job producer)
+├── sub/
+│   └── consumer.go       # Worker (consumer + retry + DLQ logic)
+├── start.sh              # Start infrastructure
+├── stop.sh               # Stop infrastructure
 ├── go.mod
 ├── go.sum
 └── README.md
@@ -98,46 +31,129 @@ Background-Job-Playground/
 
 ---
 
-## Requirements
+## High-Level Flow
 
-* Go 1.20+
-* Docker
-* curl (for testing)
+```
+HTTP API
+  ↓
+PostgreSQL (PENDING)
+  ↓
+RabbitMQ (jobs.exchange)
+  ↓
+jobs.queue
+  ↓
+Worker
+  ├─ success → DONE
+  ├─ failure → retry queue (TTL)
+  └─ max retries → DLQ → FAILED_PERMANENT
+```
 
 ---
 
-## Setup and Run
+## Components
 
-### 1. Start infrastructure
+### API (`pub/api.go`)
 
-This starts RabbitMQ and PostgreSQL in Docker and loads the schema.
+* Exposes `POST /jobs`
+* Inserts a job row into PostgreSQL
+* Publishes the job ID to RabbitMQ
+* Returns immediately (no blocking work)
+
+### Worker (`sub/consumer.go`)
+
+* Consumes jobs from `jobs.queue`
+* Processes jobs asynchronously
+* Uses manual ACK / NACK
+* Retries failed jobs using TTL-based retry queue
+* Sends jobs to DLQ after max retry attempts
+* Updates job status in PostgreSQL
+
+### Database (`database/schema.sql`)
+
+* Stores job lifecycle and retry attempts
+* Acts as the source of truth for job state
+
+---
+
+## RabbitMQ Design
+
+### Exchange
+
+* `jobs.exchange` (direct)
+
+### Queues
+
+| Queue              | Purpose                     |
+| ------------------ | --------------------------- |
+| `jobs.queue`       | Main job processing         |
+| `jobs.queue.retry` | Delayed retries (TTL-based) |
+| `jobs.queue.dlq`   | Permanently failed jobs     |
+
+### Routing Keys
+
+* `jobs.process`
+* `jobs.retry`
+* `jobs.dlq`
+
+---
+
+## Job Lifecycle
+
+```
+PENDING → DONE
+PENDING → FAILED_PERMANENT
+```
+
+Retry attempts are tracked in PostgreSQL.
+
+---
+
+## Requirements
+
+* Go 1.21+
+* Docker
+* Docker Compose
+* PostgreSQL client (`psql`)
+
+---
+
+## Setup & Running
+
+### 1. Start Infrastructure
 
 ```bash
 ./start.sh
 ```
 
-RabbitMQ UI:
+This starts:
+
+* PostgreSQL on `localhost:5432`
+* RabbitMQ on `localhost:5672`
+* RabbitMQ Management UI on `http://localhost:15672`
+
+RabbitMQ credentials:
 
 ```
-http://localhost:15672
-username: guest
-password: guest
-```
-
-PostgreSQL:
-
-```
-localhost:5432
-user: postgres
-password: postgres
-database: jobsdb
+guest / guest
 ```
 
 ---
 
-### 2. Start the worker
+### 2. Run the API
 
-Run in one terminal:
+```bash
+go run pub/api.go
+```
+
+API listens on:
+
+```
+http://localhost:8080
+```
+
+---
+
+### 3. Run the Worker
 
 ```bash
 go run sub/consumer.go
@@ -145,72 +161,48 @@ go run sub/consumer.go
 
 ---
 
-### 3. Start the API
-
-Run in another terminal:
+### 4. Submit a Job
 
 ```bash
-go run pub/api.go
+curl -X POST http://localhost:8080/jobs
 ```
 
 ---
 
-### 4. Submit jobs
+## Observing the System
+
+### Check Job State
 
 ```bash
-curl -X POST localhost:8080/jobs
-```
-
-Each request queues a new background job.
-
----
-
-## Inspecting State
-
-### Check job status
-
-```bash
-docker exec -it postgres psql -U postgres -d jobsdb
+psql -h localhost -U postgres -d jobsdb
 ```
 
 ```sql
-SELECT id, status FROM jobs ORDER BY id;
+SELECT id, status, attempts FROM jobs ORDER BY id DESC;
 ```
 
-### Check RabbitMQ queues
+### RabbitMQ UI
 
-```bash
-docker exec rabbitmq rabbitmqctl list_queues name messages
+Open:
+
+```
+http://localhost:15672
 ```
 
----
+You can observe message movement between:
 
-## Failure and Retry Behavior
-
-* Jobs fail randomly (~33%) to simulate transient errors
-* Failed jobs are sent to the retry queue
-* Retry queue delays jobs using TTL
-* Jobs are automatically re-queued for processing
-* Successful jobs are ACKed and removed permanently
-* Database reflects final job state
+* `jobs.queue`
+* `jobs.queue.retry`
+* `jobs.queue.dlq`
 
 ---
 
-## Learning Outcomes
+## Design Notes
 
-This project demonstrates:
-
-* Asynchronous backend design
-* Manual message acknowledgements
-* Retry queues using TTL and dead lettering
-* Separation of transport, execution, and persistence
-* Real-world RabbitMQ routing patterns
-* Safe background processing with Go
-
----
-
-## License
-
-MIT
+* RabbitMQ handles message delivery, not job state
+* PostgreSQL is the source of truth
+* Retries are delayed using TTL + DLX
+* Permanent failure is decided by application logic
+* DLQ exists for visibility, not automatic recovery
 
 ---
