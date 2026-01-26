@@ -50,9 +50,59 @@ func main() {
 			}
 
 			//simulate failure
-			if rand.Intn(3) == 0 { // ~33% failure
-				log.Printf("Job failed %d retrying", id)
-				d.Nack(false, false) // send to retry queue
+			if rand.Intn(3) == 0 {
+				log.Printf("Job failed %d", id)
+
+				var attempts int
+				err := db.QueryRow(
+					"UPDATE jobs SET attempts = attempts + 1 WHERE id = $1 RETURNING attempts",
+					id,
+				).Scan(&attempts)
+
+				if err != nil {
+					log.Println("Failed to update attempts")
+					d.Nack(false, false)
+					continue
+				}
+
+				// permanent failure
+				if attempts >= 2 {
+					log.Printf("Job %d exceeded max attempts, sending to DLQ", id)
+
+					_, err = db.Exec(
+						"UPDATE jobs SET status=$1, updated_at = now() WHERE id=$2",
+						"FAILED_PERMANENTLY",
+						id,
+					)
+					if err != nil {
+						log.Println("DB update failed")
+						d.Nack(false, false)
+						continue
+					}
+
+					err = ch.Publish(
+						"jobs.exchange",
+						"jobs.dlq",
+						false,
+						false,
+						amqp.Publishing{
+							ContentType: "text/plain",
+							Body:        d.Body,
+						},
+					)
+
+					if err != nil {
+						log.Println("Failed to publish to DLQ")
+						d.Nack(false, false)
+						continue
+					}
+
+					d.Ack(false) //stop retry loop
+					continue
+				}
+
+				// normal retry path
+				d.Nack(false, false)
 				continue
 			}
 
